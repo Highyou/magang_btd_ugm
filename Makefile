@@ -1,6 +1,5 @@
 # Pintasan harian. Di Windows gunakan WSL2 (bind mount Docker Desktop biasa lambat).
-UIDGID := $(shell id -u):$(shell id -g)
-EXEC   := docker compose exec -u $(UIDGID) app
+EXEC   := docker compose exec -u www-data app
 
 .PHONY: network up down logs sh artisan composer test pint fresh scaffold
 

@@ -9,6 +9,7 @@ x-app: &app
     context: .
     dockerfile: docker/Dockerfile
     target: dev
+    args: { WWWUSER: "${WWWUSER:-1000}", WWWGROUP: "${WWWGROUP:-1000}" }
   image: cms-ugm-tv-app:dev
   env_file: [.env]
   volumes:
@@ -64,6 +65,7 @@ services:
   # Menunggu scaffold Laravel (Fase 0) agar tidak crash-loop sebelum `artisan` ada.
   queue:
     <<: *app
+    user: "www-data"
     restart: unless-stopped
     command: >
       sh -c "until [ -f vendor/autoload.php ]; do echo 'menunggu scaffold Laravel...'; sleep 5; done;
@@ -71,6 +73,7 @@ services:
 
   scheduler:
     <<: *app
+    user: "www-data"
     restart: unless-stopped
     command: >
       sh -c "until [ -f vendor/autoload.php ]; do echo 'menunggu scaffold Laravel...'; sleep 5; done;
@@ -78,6 +81,7 @@ services:
 
   reverb:
     <<: *app
+    user: "www-data"
     profiles: [realtime]
     restart: unless-stopped
     ports: ["8082:8082"]

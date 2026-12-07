@@ -13,6 +13,9 @@ WORKDIR /var/www/html
 
 # ---------- DEV ----------
 FROM base AS dev
+ARG WWWUSER=1000
+ARG WWWGROUP=1000
+RUN groupmod -o -g ${WWWGROUP} www-data && usermod -o -u ${WWWUSER} -g ${WWWGROUP} www-data
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 ENV COMPOSER_ALLOW_SUPERUSER=1
 CMD ["php-fpm"]
