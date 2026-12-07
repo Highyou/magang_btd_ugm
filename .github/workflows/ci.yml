@@ -1,0 +1,63 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: cms_ugm_tv
+          POSTGRES_USER: cms
+          POSTGRES_PASSWORD: secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U cms -d cms_ugm_tv"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: cms_ugm_tv
+      DB_USERNAME: cms
+      DB_PASSWORD: secret
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      BROADCAST_CONNECTION: log
+      SIGNAGE_DRIVER: fake
+    steps:
+      - uses: actions/checkout@v4
+      # Sebelum Fase 0 selesai (belum ada artisan) job ini dilewati, bukan gagal.
+      - name: Setup PHP
+        if: hashFiles('artisan') != ''
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, redis, pcntl, bcmath, intl, zip, gd, exif
+          coverage: none
+      - name: Install dependencies
+        if: hashFiles('artisan') != ''
+        run: composer install --no-interaction --prefer-dist
+      - name: Prepare app
+        if: hashFiles('artisan') != ''
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Migrate
+        if: hashFiles('artisan') != ''
+        run: php artisan migrate --force
+      - name: Pint
+        if: hashFiles('artisan') != ''
+        run: vendor/bin/pint --test
+      - name: Tests
+        if: hashFiles('artisan') != ''
+        run: php artisan test

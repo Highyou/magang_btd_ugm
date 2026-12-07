@@ -1,0 +1,99 @@
+# CMS UGM TV - staging/produksi sederhana (satu server, Docker Compose).
+# Ini DRAFT: belum diuji pada server nyata. Produksi UGM diputuskan IT UGM saat handover.
+# Mode A (build di server): docker compose -f docker-compose.prod.yml up -d --build
+# Mode B (tarik image dari GHCR): set APP_IMAGE dan WEB_IMAGE di .env, lalu
+#   docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d
+name: cms-ugm-tv-prod
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: prod
+  image: ${APP_IMAGE:-cms-ugm-tv-app:prod}
+  env_file: [.env]
+  restart: unless-stopped
+  networks: [default, signage-net]
+  volumes:
+    - media:/var/www/html/storage/app/media
+  depends_on:
+    db: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  app:
+    <<: *app
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: web
+    image: ${WEB_IMAGE:-cms-ugm-tv-web:prod}
+    restart: unless-stopped
+    depends_on: [app]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web]
+
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "redis", "--tries=3", "--backoff=10,60,180", "--sleep=3"]
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+
+  reverb:
+    <<: *app
+    profiles: [realtime]
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8082"]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+  redisdata:
+  media:
+  caddy_data:
+  caddy_config:
+
+networks:
+  signage-net:
+    external: true

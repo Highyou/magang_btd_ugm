@@ -1,0 +1,11 @@
+# TLS otomatis bila APP_DOMAIN diisi (mis. cms.contoh.ac.id) dan port 80/443 terbuka.
+# Bila APP_DOMAIN kosong, Caddy melayani HTTP biasa di :80.
+{$APP_DOMAIN::80} {
+	encode gzip
+
+	# Reverb (WebSocket) - hanya dipakai bila profile "realtime" dijalankan
+	@reverb path /app/* /apps/*
+	reverse_proxy @reverb reverb:8082
+
+	reverse_proxy web:80
+}
