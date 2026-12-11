@@ -15,10 +15,6 @@ auth.json
 /bootstrap/cache/*.php
 /storage/*.key
 /storage/pail
-/storage/logs/*
-/storage/framework/cache/*
-/storage/framework/sessions/*
-/storage/framework/views/*
 /storage/app/media/*
 !/storage/app/media/.gitkeep
 /backups
