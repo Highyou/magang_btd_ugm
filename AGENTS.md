@@ -32,3 +32,13 @@ Prompt tiap fase ada di `prompts/`. Kalau konteksmu terbatas, baca ulang bagian 
 - Paket yang dibutuhkan tidak mendukung Laravel 13 / Filament 5.
 - PRD saling bertentangan atau butuh keputusan bisnis (bukan teknis).
 - Akan menghapus data, mengubah migration yang sudah dipakai, atau menyentuh infrastruktur produksi.
+
+## Pelajaran dari Fase 0
+- Jalankan perintah lewat `make` (user `www-data`, UID sama dengan host). Jangan jalankan artisan/composer sebagai root, jangan `chmod 777`.
+- Jangan membersihkan folder `storage/` dengan `rm -rf` atau `find -delete`; file `.gitignore` penjaga ikut terhapus. Pakai `php artisan view:clear`, `cache:clear`, dan `config:clear`.
+- Jangan pernah meng-commit isi `storage/framework/views`, `storage/logs`, atau `storage/app/media` (hanya `.gitignore`/`.gitkeep`).
+- Sebelum membuka PR: `make pint && make test`, lalu simulasi CI: `rm -rf /tmp/ci-sim && git clone . /tmp/ci-sim`
+  dan pastikan folder runtime di `storage/` ada.
+- Setelah mengubah `.env`, buat ulang container: `docker compose up -d --force-recreate`.
+- Tes harus mandiri: jangan bergantung pada state server yang sedang berjalan atau cache view yang sudah ada.
+- CI harus hijau sebelum merge. Jangan merge PR dengan check merah.

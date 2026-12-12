@@ -25,6 +25,7 @@ FROM base AS build
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 ENV COMPOSER_ALLOW_SUPERUSER=1
 COPY . .
+RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/framework/testing storage/logs storage/app/media bootstrap/cache
 RUN cp .env.example .env \
  && composer install --no-dev --prefer-dist --no-interaction --optimize-autoloader \
  && php artisan filament:assets \
