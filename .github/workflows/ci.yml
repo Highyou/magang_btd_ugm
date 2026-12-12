@@ -61,3 +61,6 @@ jobs:
       - name: Tests
         if: hashFiles('artisan') != ''
         run: php artisan test
+      - name: Siapkan direktori runtime
+        if: hashFiles('artisan') != ''
+        run: mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/framework/testing storage/logs bootstrap/cache
