@@ -3,6 +3,10 @@
 Format: tanggal, keputusan, alasan, siapa. Tulis di sini setiap kali memilih opsi sederhana karena PRD belum jelas.
 
 ## Pertanyaan tertunda (butuh keputusan tim)
+
+## Keputusan
+- 2026-12-13 — Pembuatan akun admin awal dilakukan melalui langkah terpisah, bukan seeder akun contoh; prosedurnya dikerjakan di Fase 8. — Hermes
+- 2026-12-12 — Test suite memakai PostgreSQL database terpisah `cms_ugm_tv_test`; `make test` memastikan DB ada dan `Tests\\TestCase::setUp()` menolak nama DB tanpa suffix `_test`. Volume PostgreSQL lama tidak menjalankan init script lagi, sehingga target `test-db` menjadi fallback idempoten. — Hermes
 - Aturan penjadwalan lanjutan: tumpang tindih jadwal pada layar yang sama; hubungan jadwal operator dengan rentang tayang yang diminta; perilaku `scheduled` yang melewati waktu selesai tanpa pernah terbit; kapan publikasi otomatis berjalan. (PRD 2.6)
 
 ## Keputusan

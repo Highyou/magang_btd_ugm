@@ -24,8 +24,11 @@ artisan:   ## make artisan ARGS="migrate"
 composer:  ## make composer ARGS="require paket/nama"
 	$(EXEC) composer $(ARGS)
 
-test:
-	$(EXEC) php artisan test
+test-db:
+	docker compose exec -T db sh -c 'createdb -U "$$POSTGRES_USER" cms_ugm_tv_test 2>/dev/null || true'
+
+test: test-db
+	$(EXEC) sh -lc 'APP_ENV=testing DB_CONNECTION=pgsql DB_DATABASE=cms_ugm_tv_test CACHE_STORE=array QUEUE_CONNECTION=sync SESSION_DRIVER=array MAIL_MAILER=array BROADCAST_CONNECTION=null SIGNAGE_DRIVER=fake ./vendor/bin/pest'
 
 pint:
 	$(EXEC) vendor/bin/pint

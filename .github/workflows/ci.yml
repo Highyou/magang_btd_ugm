@@ -11,12 +11,12 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: cms_ugm_tv
+          POSTGRES_DB: cms_ugm_tv_test
           POSTGRES_USER: cms
           POSTGRES_PASSWORD: secret
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U cms -d cms_ugm_tv"
+          --health-cmd "pg_isready -U cms -d cms_ugm_tv_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
         image: redis:7
@@ -26,7 +26,7 @@ jobs:
       DB_CONNECTION: pgsql
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
-      DB_DATABASE: cms_ugm_tv
+      DB_DATABASE: cms_ugm_tv_test
       DB_USERNAME: cms
       DB_PASSWORD: secret
       QUEUE_CONNECTION: sync
