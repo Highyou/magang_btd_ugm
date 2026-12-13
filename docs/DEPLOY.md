@@ -23,7 +23,8 @@ Linux dengan Docker + Compose, port 80/443 terbuka, (opsional) domain yang menga
    Bila package GHCR privat: `docker login ghcr.io -u <username>` dengan Personal Access Token (scope `read:packages`). Lalu
    `docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d`
 5. `docker compose -f docker-compose.prod.yml exec app php artisan migrate --force`
-6. Buat akun admin awal (seeder produksi atau perintah yang disiapkan di Fase 1). Jangan memakai password seeder lokal.
+6. Seed role dan permission produksi: `docker compose -f docker-compose.prod.yml exec app php artisan db:seed --class=RolesAndPermissionsSeeder --force`.
+7. Buat akun admin awal melalui langkah terpisah (bukan seeder akun contoh). Prosedur pembuatan admin disiapkan di Fase 8; jangan memakai password seeder lokal.
 
 ## Deploy berikutnya
 - Mode A: `scripts/deploy.sh main`
