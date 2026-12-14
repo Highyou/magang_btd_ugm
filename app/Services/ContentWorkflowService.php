@@ -18,6 +18,41 @@ use InvalidArgumentException;
 
 class ContentWorkflowService
 {
+    /**
+     * Create a draft owned by the authenticated pengaju.
+     *
+     * @param  array{title:string, description?:?string, requested_start_at: mixed, requested_end_at: mixed}  $data
+     */
+    public function createDraft(array $data, User $actor): ContentRequest
+    {
+        $this->authorize($actor, $actor->hasRole('pengaju'));
+
+        return ContentRequest::query()->create([
+            'user_id' => $actor->id,
+            'title' => $data['title'] ?? '',
+            'description' => $data['description'] ?? null,
+            'status' => ContentStatus::Draft,
+            'requested_start_at' => $data['requested_start_at'] ?? now(),
+            'requested_end_at' => $data['requested_end_at'] ?? now(),
+        ]);
+    }
+
+    /** Update editable request details without changing its workflow status. */
+    public function updateDraft(ContentRequest $request, array $data, User $actor): ContentRequest
+    {
+        return DB::transaction(function () use ($request, $data, $actor): ContentRequest {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            if (! in_array($locked->status, [ContentStatus::Draft, ContentStatus::RevisionRequested], true)) {
+                throw new InvalidArgumentException('Only draft or revision-requested content can be edited.');
+            }
+            $this->authorize($actor, $actor->hasRole('pengaju') && $locked->user_id === $actor->id);
+            $locked->fill(collect($data)->only(['title', 'description', 'requested_start_at', 'requested_end_at'])->all());
+            $locked->save();
+
+            return $locked;
+        });
+    }
+
     public function submit(ContentRequest $request, User $actor): ContentRequest
     {
         return $this->transition($request, $actor, [ContentStatus::Draft, ContentStatus::RevisionRequested], ContentStatus::Submitted, function (ContentRequest $locked) use ($actor): void {
