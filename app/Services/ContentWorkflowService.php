@@ -1,0 +1,243 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\ContentStatus;
+use App\Enums\Decision;
+use App\Models\Approval;
+use App\Models\ContentRequest;
+use App\Models\Schedule;
+use App\Models\Screen;
+use App\Models\User;
+use Carbon\CarbonInterface;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+
+class ContentWorkflowService
+{
+    public function submit(ContentRequest $request, User $actor): ContentRequest
+    {
+        return $this->transition($request, $actor, [ContentStatus::Draft, ContentStatus::RevisionRequested], ContentStatus::Submitted, function (ContentRequest $locked) use ($actor): void {
+            $this->authorize($actor, $actor->hasRole('pengaju') && $locked->user_id === $actor->id);
+            Validator::make($locked->getAttributes(), [
+                'title' => ['required', 'string'],
+                'requested_start_at' => ['required', 'date'],
+                'requested_end_at' => ['required', 'date', 'after:requested_start_at'],
+            ])->validate();
+            if (! $locked->mediaAssets()->exists()) {
+                throw ValidationException::withMessages(['media' => 'Permintaan harus memiliki media aktif.']);
+            }
+            $locked->reviewed_by = null;
+        });
+    }
+
+    public function startReview(ContentRequest $request, User $actor): ContentRequest
+    {
+        return $this->transition($request, $actor, [ContentStatus::Submitted], ContentStatus::UnderReview, function (ContentRequest $locked) use ($actor): void {
+            $this->authorize($actor, $actor->hasRole('approver') && $locked->user_id !== $actor->id);
+            $locked->reviewed_by = $actor->id;
+        });
+    }
+
+    public function releaseReview(ContentRequest $request, User $actor): ContentRequest
+    {
+        return $this->transition($request, $actor, [ContentStatus::UnderReview], ContentStatus::Submitted, function (ContentRequest $locked) use ($actor): void {
+            $this->authorize($actor, $actor->hasRole('admin') || ($actor->hasRole('approver') && $locked->reviewed_by === $actor->id));
+            $locked->reviewed_by = null;
+        });
+    }
+
+    public function approve(ContentRequest $request, User $actor): ContentRequest
+    {
+        return $this->decide($request, $actor, Decision::Approved, null);
+    }
+
+    public function reject(ContentRequest $request, User $actor, ?string $note): ContentRequest
+    {
+        return $this->decide($request, $actor, Decision::Rejected, $note);
+    }
+
+    public function requestRevision(ContentRequest $request, User $actor, ?string $note): ContentRequest
+    {
+        return $this->decide($request, $actor, Decision::RevisionRequested, $note);
+    }
+
+    public function cancel(ContentRequest $request, User $actor): ContentRequest
+    {
+        return $this->transition($request, $actor, [ContentStatus::Draft, ContentStatus::Submitted, ContentStatus::UnderReview, ContentStatus::RevisionRequested, ContentStatus::Approved], ContentStatus::Cancelled, function (ContentRequest $locked) use ($actor): void {
+            $this->authorize($actor, $actor->hasRole('pengaju') && $locked->user_id === $actor->id);
+        });
+    }
+
+    public function schedule(ContentRequest $request, User $actor, Screen $screen, CarbonInterface $startAt, CarbonInterface $endAt): Schedule
+    {
+        $this->validateScheduleDates($startAt, $endAt);
+
+        return DB::transaction(function () use ($request, $actor, $screen, $startAt, $endAt): Schedule {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            if (! in_array($locked->status, [ContentStatus::Approved, ContentStatus::Expired], true)) {
+                throw new InvalidArgumentException('Only approved or expired content can be scheduled.');
+            }
+            $this->authorize($actor, $actor->hasRole('operator'));
+            $schedule = Schedule::query()->create([
+                'content_request_id' => $locked->id,
+                'screen_id' => $screen->id,
+                'start_at' => $startAt,
+                'end_at' => $endAt,
+                'created_by' => $actor->id,
+                'sync_status' => 'pending',
+                'sync_attempts' => 0,
+            ]);
+            $from = $locked->status;
+            $locked->status = ContentStatus::Scheduled;
+            $locked->save();
+            $this->logTransition($locked, $actor, $from, ContentStatus::Scheduled);
+
+            return $schedule;
+        });
+    }
+
+    public function publish(ContentRequest $request, User|SystemActor $actor): ContentRequest
+    {
+        if ($actor instanceof User) {
+            $this->authorize($actor, $actor->hasRole('operator'));
+        }
+
+        return $this->transition($request, $actor, [ContentStatus::Scheduled], ContentStatus::Published, function (ContentRequest $locked): void {});
+    }
+
+    public function cancelSchedule(ContentRequest $request, User $actor, ?string $note = null): ContentRequest
+    {
+        return DB::transaction(function () use ($request, $actor, $note): ContentRequest {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            $from = $locked->status;
+            if (! in_array($from, [ContentStatus::Scheduled, ContentStatus::Published], true)) {
+                throw new InvalidArgumentException('Only scheduled or published content can have its schedule cancelled.');
+            }
+            $this->authorize($actor, $actor->hasRole('operator'));
+            $schedule = $locked->schedules()->whereIn('sync_status', ['pending', 'synced', 'failed'])->latest('id')->first();
+            if ($schedule !== null) {
+                $schedule->sync_status = 'cancelled';
+                $schedule->save();
+            }
+            $locked->status = ContentStatus::Approved;
+            $locked->save();
+            $this->logTransition($locked, $actor, $from, ContentStatus::Approved, $note);
+
+            return $locked;
+        });
+    }
+
+    public function expire(ContentRequest $request, SystemActor $actor): ContentRequest
+    {
+        return DB::transaction(function () use ($request, $actor): ContentRequest {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            if ($locked->status !== ContentStatus::Published) {
+                throw new InvalidArgumentException('Only published content can expire.');
+            }
+            $from = $locked->status;
+            $schedule = $locked->schedules()->whereIn('sync_status', ['pending', 'synced', 'failed'])->latest('id')->first();
+            if ($schedule !== null) {
+                $schedule->sync_status = 'cancelled';
+                $schedule->save();
+            }
+            $locked->status = ContentStatus::Expired;
+            $locked->save();
+            $this->logTransition($locked, $actor, $from, ContentStatus::Expired);
+
+            return $locked;
+        });
+    }
+
+    public function closeStaleRevision(ContentRequest $request, SystemActor $actor): ContentRequest
+    {
+        return $this->transition($request, $actor, [ContentStatus::RevisionRequested], ContentStatus::Cancelled, function (ContentRequest $locked): void {
+            if ($locked->revision_requested_at === null || $locked->revision_requested_at->gt(now()->subDays((int) config('content.revision_autoclose_days', 7)))) {
+                throw ValidationException::withMessages(['revision_requested_at' => 'Revisi belum melewati batas waktu.']);
+            }
+        });
+    }
+
+    private function validateScheduleDates(CarbonInterface $startAt, CarbonInterface $endAt): void
+    {
+        if ($startAt->isPast() || ! $endAt->gt($startAt)) {
+            throw ValidationException::withMessages(['schedule' => 'Waktu mulai tidak boleh di masa lalu dan waktu selesai harus setelah waktu mulai.']);
+        }
+    }
+
+    private function logTransition(ContentRequest $request, User|SystemActor $actor, ContentStatus $from, ContentStatus $to, ?string $note = null): void
+    {
+        $logger = activity('content-workflow')->performedOn($request)->withProperties([
+            'old_status' => $from->value,
+            'new_status' => $to->value,
+            'note' => $note,
+        ]);
+        if ($actor instanceof User) {
+            $logger->causedBy($actor);
+        } else {
+            $logger->causedByAnonymous();
+        }
+        $logger->log("Content status changed from {$from->value} to {$to->value}");
+    }
+
+    private function decide(ContentRequest $request, User $actor, Decision $decision, ?string $note): ContentRequest
+    {
+        if ($decision !== Decision::Approved && blank($note)) {
+            throw ValidationException::withMessages(['note' => 'Catatan wajib diisi.']);
+        }
+
+        $target = match ($decision) {
+            Decision::Approved => ContentStatus::Approved,
+            Decision::Rejected => ContentStatus::Rejected,
+            Decision::RevisionRequested => ContentStatus::RevisionRequested,
+        };
+
+        return $this->transition($request, $actor, [ContentStatus::UnderReview], $target, function (ContentRequest $locked) use ($actor, $decision, $note): void {
+            $this->authorize($actor, $actor->hasRole('approver') && $locked->reviewed_by === $actor->id && $locked->user_id !== $actor->id);
+            $round = ((int) $locked->approvals()->max('round')) + 1;
+            Approval::query()->create([
+                'content_request_id' => $locked->id,
+                'round' => $round,
+                'decision' => $decision,
+                'note' => $note,
+                'decided_by' => $actor->id,
+                'decided_at' => now(),
+            ]);
+            if ($decision === Decision::RevisionRequested) {
+                $locked->revision_requested_at = now();
+            }
+            $locked->reviewed_by = null;
+        }, $note);
+    }
+
+    /** @param array<ContentStatus> $allowedFrom */
+    private function transition(ContentRequest $request, User|SystemActor $actor, array $allowedFrom, ContentStatus $to, callable $beforeSave, ?string $note = null): ContentRequest
+    {
+        return DB::transaction(function () use ($request, $actor, $allowedFrom, $to, $beforeSave, $note): ContentRequest {
+            /** @var ContentRequest $locked */
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            $from = $locked->status;
+            if (! in_array($from, $allowedFrom, true)) {
+                throw new InvalidArgumentException("Illegal content status transition from {$from->value} to {$to->value}.");
+            }
+
+            $beforeSave($locked);
+            $locked->status = $to;
+            $locked->save();
+
+            $this->logTransition($locked, $actor, $from, $to, $note);
+
+            return $locked;
+        });
+    }
+
+    private function authorize(User $actor, bool $allowed): void
+    {
+        if (! $allowed) {
+            throw new AuthorizationException('Anda tidak berwenang melakukan transisi ini.');
+        }
+    }
+}
