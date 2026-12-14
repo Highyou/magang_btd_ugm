@@ -3,6 +3,10 @@
 Format: tanggal, keputusan, alasan, siapa. Tulis di sini setiap kali memilih opsi sederhana karena PRD belum jelas.
 
 ## Pertanyaan tertunda (butuh keputusan tim)
+- Asumsi 2026-12-14 — Role workflow mengikuti role sistem `pengaju`, `approver`, `operator`, dan `admin`; pemilik permintaan berarti `content_requests.user_id`. — Hermes
+- Keputusan 2026-12-14 — `scheduled -> published` menerima operator sesuai kolom “Oleh” PRD 2.4, maupun `SystemActor` untuk job. Aksi “Terbitkan” Fase 6 harus memanggil `ContentWorkflowService::publish($request, $operator)` setelah publikasi berhasil; job memakai `SystemActor::instance()`. Parameter `null` tidak valid dan bukan representasi aktor sistem, untuk mencegah request tanpa sesi melewati otorisasi. — Hermes
+- Pertanyaan terbuka 2026-12-14 — Semantik jadwal lanjutan masih menunggu keputusan tim seperti tercatat di bawah. Sampai diputuskan, jangan menambah validasi jadwal selain BR-016. — Hermes
+- Batas fase 2026-12-14 — Workflow menyediakan `revision_requested -> cancelled` untuk dipanggil job dengan ambang `REVISION_AUTOCLOSE_DAYS` (default 7), tetapi job/scheduler sengaja tidak dibuat karena permintaan membatasi perubahan ke service/test tanpa job. Hingga job dibuat di fase yang sesuai, transisi otomatis belum dijalankan periodik. — Hermes
 
 ## Keputusan
 - 2026-12-13 — Pembuatan akun admin awal dilakukan melalui langkah terpisah, bukan seeder akun contoh; prosedurnya dikerjakan di Fase 8. — Hermes

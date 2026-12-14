@@ -36,6 +36,7 @@ class User extends Authenticatable implements FilamentUser
     {
         return [
             'email_verified_at' => 'datetime',
+            'sso_id' => 'string',
             'password' => 'hashed',
             'is_active' => 'boolean',
         ];
