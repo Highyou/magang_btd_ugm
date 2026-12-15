@@ -78,6 +78,8 @@ class ContentRequestResource extends Resource
             TextEntry::make('requested_end_at')->label('Selesai tayang')->dateTime(),
             TextEntry::make('media')->label('Media')
                 ->state(fn (ContentRequest $record): ?HtmlString => self::mediaDisplay($record->mediaAssets()->first())),
+            TextEntry::make('approval_history')->label('Riwayat keputusan')
+                ->state(fn (ContentRequest $record): HtmlString => new HtmlString($record->approvals()->with('decider')->orderBy('round')->get()->map(fn ($approval): string => '<div><strong>Putaran '.e((string) $approval->round).' · '.e($approval->decision->value).'</strong><br>'.e($approval->note ?? 'Disetujui').' · '.e($approval->decider->name).' · '.e($approval->decided_at->format('d-m-Y H:i')).'</div>')->implode('<hr>'))),
         ]);
     }
 
@@ -108,7 +110,7 @@ class ContentRequestResource extends Resource
                 TextColumn::make('requested_end_at')->label('Selesai tayang')->dateTime(),
             ])
             ->recordActions([
-                Action::make('submit')->label('Kirim')
+                Action::make('submit')->label(fn (ContentRequest $record): string => $record->status === ContentStatus::RevisionRequested ? 'Kirim ulang' : 'Kirim')
                     ->visible(fn (ContentRequest $record): bool => in_array($record->status, [ContentStatus::Draft, ContentStatus::RevisionRequested], true))
                     ->requiresConfirmation()
                     ->action(fn (ContentRequest $record) => app(ContentWorkflowService::class)->submit($record, Auth::user())),
