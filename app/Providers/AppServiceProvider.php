@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Contracts\SignagePublisher;
 use App\Models\ContentRequest;
 use App\Models\MediaAsset;
 use App\Models\Schedule;
@@ -10,8 +11,10 @@ use App\Policies\ContentRequestPolicy;
 use App\Policies\MediaAssetPolicy;
 use App\Policies\SchedulePolicy;
 use App\Policies\ScreenPolicy;
+use App\Services\Signage\FakePublisher;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -20,7 +23,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(SignagePublisher::class, function (): SignagePublisher {
+            return match (config('signage.driver')) {
+                'fake' => new FakePublisher,
+                default => throw new InvalidArgumentException('Unsupported signage driver ['.config('signage.driver').']. Available drivers: fake.'),
+            };
+        });
     }
 
     /**
