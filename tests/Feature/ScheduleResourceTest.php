@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Enums\ContentStatus;
+use App\Enums\MediaType;
+use App\Enums\SyncStatus;
 use App\Filament\Resources\ScheduleResource\Pages\CreateSchedule;
+use App\Filament\Resources\ScheduleResource\Pages\ListSchedules;
 use App\Models\ContentRequest;
 use App\Models\Screen;
 use App\Models\User;
@@ -108,14 +111,101 @@ class ScheduleResourceTest extends TestCase
         $this->assertDatabaseMissing('schedules', ['content_request_id' => $request->id]);
     }
 
+    public function test_operator_can_publish_and_retry_failed_schedule(): void
+    {
+        $request = $this->content(ContentStatus::Scheduled, 'Konten publish');
+        $screen = Screen::query()->create(['name' => 'Layar publish', 'is_active' => true]);
+        $schedule = $request->schedules()->create([
+            'screen_id' => $screen->id,
+            'start_at' => now()->addDay(),
+            'end_at' => now()->addDays(2),
+            'created_by' => $this->operator->id,
+            'sync_status' => SyncStatus::Pending,
+            'sync_attempts' => 0,
+        ]);
+
+        Livewire::actingAs($this->operator)->test(ListSchedules::class)
+            ->callTableAction('publish', $schedule);
+
+        $this->assertSame(SyncStatus::Synced, $schedule->fresh()->sync_status);
+        $this->assertSame(ContentStatus::Published, $request->fresh()->status);
+
+        $retryRequest = $this->content(ContentStatus::Scheduled, 'Konten retry');
+        $retrySchedule = $retryRequest->schedules()->create([
+            'screen_id' => $screen->id,
+            'start_at' => now()->addDay(),
+            'end_at' => now()->addDays(2),
+            'created_by' => $this->operator->id,
+            'sync_status' => SyncStatus::Failed,
+            'sync_attempts' => 1,
+            'last_error' => 'failed before retry',
+        ]);
+
+        Livewire::actingAs($this->operator)->test(ListSchedules::class)
+            ->assertTableActionVisible('retry', $retrySchedule)
+            ->callTableAction('retry', $retrySchedule);
+
+        $this->assertSame(SyncStatus::Synced, $retrySchedule->fresh()->sync_status);
+        $this->assertSame(ContentStatus::Published, $retryRequest->fresh()->status);
+    }
+
+    public function test_operator_can_cancel_scheduled_or_published_schedule(): void
+    {
+        $screen = Screen::query()->create(['name' => 'Layar cancel', 'is_active' => true]);
+        foreach ([ContentStatus::Scheduled, ContentStatus::Published] as $status) {
+            $request = $this->content($status, 'Konten batal '.$status->value);
+            $schedule = $request->schedules()->create([
+                'screen_id' => $screen->id,
+                'start_at' => now()->addDay(),
+                'end_at' => now()->addDays(2),
+                'created_by' => $this->operator->id,
+                'sync_status' => $status === ContentStatus::Published ? SyncStatus::Synced : SyncStatus::Pending,
+                'sync_attempts' => 0,
+            ]);
+            Livewire::actingAs($this->operator)->test(ListSchedules::class)
+                ->callTableAction('cancelSchedule', $schedule, data: ['note' => 'Dibatalkan']);
+            $this->assertSame(ContentStatus::Approved, $request->fresh()->status);
+            $this->assertSame(SyncStatus::Cancelled, $schedule->fresh()->sync_status);
+        }
+    }
+
+    public function test_admin_does_not_see_schedule_mutation_actions(): void
+    {
+        $admin = User::role('admin')->firstOrFail();
+        $request = $this->content(ContentStatus::Scheduled, 'Konten admin');
+        $screen = Screen::query()->create(['name' => 'Layar admin', 'is_active' => true]);
+        $schedule = $request->schedules()->create([
+            'screen_id' => $screen->id,
+            'start_at' => now()->addDay(),
+            'end_at' => now()->addDays(2),
+            'created_by' => $this->operator->id,
+            'sync_status' => SyncStatus::Pending,
+            'sync_attempts' => 0,
+        ]);
+        Livewire::actingAs($admin)->test(ListSchedules::class)
+            ->assertTableActionHidden('publish', $schedule)
+            ->assertTableActionHidden('retry', $schedule)
+            ->assertTableActionHidden('cancelSchedule', $schedule);
+    }
+
     private function content(ContentStatus $status, string $title): ContentRequest
     {
-        return ContentRequest::query()->create([
+        $request = ContentRequest::query()->create([
             'user_id' => $this->owner->id,
             'title' => $title,
             'status' => $status,
             'requested_start_at' => now()->addDays(3),
             'requested_end_at' => now()->addDays(4),
         ]);
+        $request->mediaAssets()->create([
+            'type' => MediaType::Image,
+            'original_name' => 'poster.jpg',
+            'path' => 'content/poster.jpg',
+            'mime' => 'image/jpeg',
+            'size_bytes' => 1024,
+            'checksum_sha256' => hash('sha256', $title),
+        ]);
+
+        return $request;
     }
 }

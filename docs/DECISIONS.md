@@ -29,3 +29,9 @@ Pertanyaan terbuka:
 
 - Asumsi Fase 5 Sesi 2 — Form jadwal hanya menawarkan konten `approved`/`expired` dan layar aktif; penolakan transisi di luar status tersebut tetap ditegakkan `ContentWorkflowService`. Validasi waktu tambahan tidak dibuat selain BR-016; kebijakan bentrok/kuota tetap ditunda. Pembatalan dan perubahan jadwal dikecualikan dari UI ini hingga Fase 6. — Hermes
 - Keputusan Fase 5 Sesi 2 — Operator membuat jadwal; admin hanya dapat melihat jadwal. Pengaju/approver tidak memiliki akses. Update dan delete langsung dinonaktifkan karena pembatalan jadwal harus melalui workflow Fase 6. — Hermes.
+
+## Fase 6: Publisher, job simulasi, dan aksi jadwal
+
+- Keputusan Fase 6 — `PublishScheduleJob` dan `UnpublishScheduleJob` memakai 3 percobaan (`tries = 3`) dengan backoff bertahap, menyimpan `xibo_media_id`, `xibo_layout_id`, dan `xibo_event_id` segera setelah masing-masing langkah berhasil agar percobaan ulang bersifat idempoten dan tidak mengulang langkah yang sudah selesai.
+- Keputusan Fase 6 — Pembatalan jadwal oleh operator memanggil `ContentWorkflowService::cancelSchedule()` terlebih dahulu (mengembalikan status konten ke `approved`) lalu menjalankan `UnpublishScheduleJob` untuk menonaktifkan event pada signage driver secara idempoten.
+- Asumsi Fase 6 — `ExpireContentJob` dijalankan tiap menit via scheduler Laravel untuk menandai konten `published` yang sudah melewati `end_at` menjadi `expired` lewat `SystemActor`.
