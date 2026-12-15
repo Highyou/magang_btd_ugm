@@ -3,6 +3,7 @@
 Format: tanggal, keputusan, alasan, siapa. Tulis di sini setiap kali memilih opsi sederhana karena PRD belum jelas.
 
 ## Pertanyaan tertunda (butuh keputusan tim)
+- Asumsi Fase 4 — Uji Livewire untuk AC-21 menjalankan dua aksi Mulai review berurutan pada record yang sama, lalu memastikan approver kedua tidak dapat memutuskan atau melepas review. Row lock dan transaksi tetap menjadi penjaga atomisitas di PostgreSQL; uji ini tidak menjalankan dua koneksi database paralel secara bersamaan. — Hermes
 - Asumsi 2026-12-14 — Role workflow mengikuti role sistem `pengaju`, `approver`, `operator`, dan `admin`; pemilik permintaan berarti `content_requests.user_id`. — Hermes
 - Keputusan 2026-12-14 — `scheduled -> published` menerima operator sesuai kolom “Oleh” PRD 2.4, maupun `SystemActor` untuk job. Aksi “Terbitkan” Fase 6 harus memanggil `ContentWorkflowService::publish($request, $operator)` setelah publikasi berhasil; job memakai `SystemActor::instance()`. Parameter `null` tidak valid dan bukan representasi aktor sistem, untuk mencegah request tanpa sesi melewati otorisasi. — Hermes
 - Pertanyaan terbuka 2026-12-14 — Semantik jadwal lanjutan masih menunggu keputusan tim seperti tercatat di bawah. Sampai diputuskan, jangan menambah validasi jadwal selain BR-016. — Hermes
