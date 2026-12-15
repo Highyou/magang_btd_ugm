@@ -26,3 +26,6 @@ Format: tanggal, keputusan, alasan, siapa. Tulis di sini setiap kali memilih ops
 
 Pertanyaan terbuka:
 - Konfirmasi environment Xibo lokal/perangkat uji dan ukur memori stack CMS+Xibo saat fase integrasi.
+
+- Asumsi Fase 5 Sesi 2 — Form jadwal hanya menawarkan konten `approved`/`expired` dan layar aktif; penolakan transisi di luar status tersebut tetap ditegakkan `ContentWorkflowService`. Validasi waktu tambahan tidak dibuat selain BR-016; kebijakan bentrok/kuota tetap ditunda. Pembatalan dan perubahan jadwal dikecualikan dari UI ini hingga Fase 6. — Hermes
+- Keputusan Fase 5 Sesi 2 — Operator membuat jadwal; admin hanya dapat melihat jadwal. Pengaju/approver tidak memiliki akses. Update dan delete langsung dinonaktifkan karena pembatalan jadwal harus melalui workflow Fase 6. — Hermes.
