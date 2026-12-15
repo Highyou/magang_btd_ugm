@@ -4,12 +4,15 @@ namespace App\Models;
 
 use App\Enums\SyncStatus;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable(['content_request_id', 'screen_id', 'start_at', 'end_at', 'created_by', 'sync_status', 'sync_attempts', 'last_error', 'xibo_layout_id', 'xibo_event_id', 'published_at'])]
 class Schedule extends Model
 {
+    use HasFactory;
+
     protected function casts(): array
     {
         return [
