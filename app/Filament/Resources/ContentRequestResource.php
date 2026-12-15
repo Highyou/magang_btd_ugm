@@ -10,6 +10,7 @@ use App\Services\ContentWorkflowService;
 use App\Services\MediaAssetService;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
@@ -109,7 +110,10 @@ class ContentRequestResource extends Resource
                 TextColumn::make('requested_start_at')->label('Mulai tayang')->dateTime(),
                 TextColumn::make('requested_end_at')->label('Selesai tayang')->dateTime(),
             ])
+            ->recordUrl(fn (ContentRequest $record): string => self::getUrl('view', ['record' => $record]))
             ->recordActions([
+                EditAction::make()->label('Ubah')
+                    ->visible(fn (ContentRequest $record): bool => Auth::id() === $record->user_id && Auth::user()->roles()->where('name', 'pengaju')->exists() && in_array($record->status, [ContentStatus::Draft, ContentStatus::RevisionRequested], true)),
                 Action::make('submit')->label(fn (ContentRequest $record): string => $record->status === ContentStatus::RevisionRequested ? 'Kirim ulang' : 'Kirim')
                     ->visible(fn (ContentRequest $record): bool => in_array($record->status, [ContentStatus::Draft, ContentStatus::RevisionRequested], true))
                     ->requiresConfirmation()

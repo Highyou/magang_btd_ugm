@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\ContentStatus;
 use App\Filament\Resources\ContentRequestResource\Pages\CreateContentRequest;
 use App\Filament\Resources\ContentRequestResource\Pages\EditContentRequest;
+use App\Filament\Resources\ContentRequestResource\Pages\ListContentRequests;
 use App\Filament\Resources\ContentRequestResource\Pages\ViewContentRequest;
 use App\Models\ContentRequest;
 use App\Models\MediaAsset;
@@ -217,6 +218,33 @@ class ContentRequestMediaTest extends TestCase
                 $this->assertSame($status, $request->fresh()->status);
             }
         }
+    }
+
+    public function test_owner_can_reach_edit_from_list_and_view_and_submit_from_edit(): void
+    {
+        $request = $this->draft();
+        app(MediaAssetService::class)->replace($request, UploadedFile::fake()->image('poster.jpg'), $this->owner);
+
+        Livewire::actingAs($this->owner)
+            ->test(ListContentRequests::class)
+            ->assertTableActionVisible('edit', $request)
+            ->assertTableActionVisible('submit', $request);
+
+        Livewire::actingAs($this->owner)
+            ->test(ViewContentRequest::class, ['record' => $request->getKey()])
+            ->assertActionVisible('edit')
+            ->assertActionVisible('submit')
+            ->assertActionVisible('cancelRequest')
+            ->callAction('edit')
+            ->assertSuccessful();
+
+        Livewire::actingAs($this->owner)
+            ->test(EditContentRequest::class, ['record' => $request->getKey()])
+            ->assertActionVisible('submit')
+            ->callAction('submit')
+            ->assertHasNoErrors();
+
+        $this->assertSame(ContentStatus::Submitted, $request->fresh()->status);
     }
 
     private function draft(): ContentRequest
