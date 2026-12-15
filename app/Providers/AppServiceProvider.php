@@ -7,14 +7,18 @@ use App\Models\ContentRequest;
 use App\Models\MediaAsset;
 use App\Models\Schedule;
 use App\Models\Screen;
+use App\Models\User;
+use App\Policies\ActivityPolicy;
 use App\Policies\ContentRequestPolicy;
 use App\Policies\MediaAssetPolicy;
 use App\Policies\SchedulePolicy;
 use App\Policies\ScreenPolicy;
+use App\Policies\UserPolicy;
 use App\Services\Signage\FakePublisher;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use Spatie\Activitylog\Models\Activity;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -40,5 +44,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(MediaAsset::class, MediaAssetPolicy::class);
         Gate::policy(Screen::class, ScreenPolicy::class);
         Gate::policy(Schedule::class, SchedulePolicy::class);
+        Gate::policy(User::class, UserPolicy::class);
+        Gate::policy(Activity::class, ActivityPolicy::class);
     }
 }
