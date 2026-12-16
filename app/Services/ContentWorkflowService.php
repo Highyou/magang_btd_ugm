@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ContentStatus;
 use App\Enums\Decision;
+use App\Jobs\UnpublishScheduleJob;
 use App\Models\Approval;
 use App\Models\ContentRequest;
 use App\Models\Schedule;
@@ -11,6 +12,8 @@ use App\Models\Screen;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -71,9 +74,58 @@ class ContentWorkflowService
 
     public function startReview(ContentRequest $request, User $actor): ContentRequest
     {
-        return $this->transition($request, $actor, [ContentStatus::Submitted], ContentStatus::UnderReview, function (ContentRequest $locked) use ($actor): void {
+        return DB::transaction(function () use ($request, $actor): ContentRequest {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            if (! in_array($locked->status, [ContentStatus::Submitted, ContentStatus::UnderReview], true) || ($locked->status === ContentStatus::UnderReview && $locked->reviewed_by !== null)) {
+                throw new InvalidArgumentException('Permintaan sedang ditinjau oleh reviewer lain.');
+            }
             $this->authorize($actor, $actor->hasRole('approver') && $locked->user_id !== $actor->id);
+            $from = $locked->status;
             $locked->reviewed_by = $actor->id;
+            $locked->status = ContentStatus::UnderReview;
+            $locked->save();
+            if ($from !== ContentStatus::UnderReview) {
+                $this->logTransition($locked, $actor, $from, ContentStatus::UnderReview);
+            }
+
+            return $locked;
+        });
+    }
+
+    public function requestChangeAfterApproval(ContentRequest $request, User $actor, array $data = [], ?UploadedFile $media = null, ?string $note = null): ContentRequest
+    {
+        return DB::transaction(function () use ($request, $actor, $data, $media, $note): ContentRequest {
+            $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+            $from = $locked->status;
+            $this->authorize($actor, $actor->hasRole('pengaju') && $locked->user_id === $actor->id);
+            if (! in_array($from, [ContentStatus::Approved, ContentStatus::Scheduled, ContentStatus::Published], true)) {
+                throw new InvalidArgumentException('Perubahan hanya dapat diajukan pada konten approved, scheduled, atau published.');
+            }
+            $dateChanged = array_key_exists('requested_start_at', $data) || array_key_exists('requested_end_at', $data);
+            if ($media === null && ! $dateChanged) {
+                throw ValidationException::withMessages(['change' => 'Pilih media baru atau ubah rentang waktu tayang.']);
+            }
+            $start = $data['requested_start_at'] ?? $locked->requested_start_at;
+            $end = $data['requested_end_at'] ?? $locked->requested_end_at;
+            $this->validateScheduleDates(Carbon::parse($start), Carbon::parse($end));
+            if ($media !== null) {
+                app(MediaAssetService::class)->replace($locked, $media, $actor);
+            }
+            $schedules = $locked->schedules()->whereIn('sync_status', ['pending', 'synced', 'failed'])->get();
+            foreach ($schedules as $schedule) {
+                $schedule->sync_status = 'cancelled';
+                $schedule->save();
+                if ($from === ContentStatus::Published) {
+                    DB::afterCommit(fn () => UnpublishScheduleJob::dispatch($schedule->id));
+                }
+            }
+            $locked->fill(collect($data)->only(['requested_start_at', 'requested_end_at'])->all());
+            $locked->reviewed_by = null;
+            $locked->status = ContentStatus::UnderReview;
+            $locked->save();
+            $this->logTransition($locked, $actor, $from, ContentStatus::UnderReview, $note);
+
+            return $locked;
         });
     }
 

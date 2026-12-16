@@ -16,7 +16,7 @@ class MediaAssetService
 {
     public function replace(ContentRequest $request, UploadedFile $file, User $actor): MediaAsset
     {
-        if (! $actor->hasRole('pengaju') || $request->user_id !== $actor->id || ! in_array($request->status->value, ['draft', 'revision_requested'], true)) {
+        if (! $actor->hasRole('pengaju') || $request->user_id !== $actor->id || ! in_array($request->status->value, ['draft', 'revision_requested', 'approved', 'scheduled', 'published'], true)) {
             abort(403);
         }
 
@@ -51,7 +51,7 @@ class MediaAssetService
         try {
             return DB::transaction(function () use ($request, $file, $actor, $path, $checksum, $type, $mime, $originalName): MediaAsset {
                 $locked = ContentRequest::query()->lockForUpdate()->findOrFail($request->id);
-                if ($locked->user_id !== $actor->id || ! $actor->hasRole('pengaju') || ! in_array($locked->status->value, ['draft', 'revision_requested'], true)) {
+                if ($locked->user_id !== $actor->id || ! $actor->hasRole('pengaju') || ! in_array($locked->status->value, ['draft', 'revision_requested', 'approved', 'scheduled', 'published'], true)) {
                     abort(403);
                 }
                 $locked->mediaAssets()->get()->each->delete();

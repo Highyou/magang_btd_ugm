@@ -58,3 +58,9 @@ Pertanyaan terbuka:
 - Keputusan — Pemicu notifikasi memakai observer pada `ContentRequest` dan `Schedule` yang memancarkan event broadcast berantrean (`afterCommit`) ke channel privat sesuai otorisasi pemilik dan peran.
 - Keputusan — Notifikasi antarmuka memakai database notifications Filament dengan fallback polling 30 detik (`databaseNotificationsPolling('30s')`) sesuai batas waktu PRD 3.5; implementasi Tahap B (Laravel Echo / WebSocket di browser) ditunda.
 - Keputusan — Pemilik permintaan yang juga memegang role `approver` dikecualikan dari notifikasi `submitted` miliknya sendiri (BR-014), dan setiap notifikasi dibatasi hanya menampilkan judul, label status, serta satu aksi "Lihat".
+
+## Fase 9: perubahan setelah approved (AC-12 / BR-011)
+
+- Keputusan — Pemilik permintaan ber-role `pengaju` dapat mengajukan perubahan media dan/atau waktu tayang pada status `approved`, `scheduled`, atau `published` melalui `ContentWorkflowService::requestChangeAfterApproval()` dan aksi "Ajukan perubahan" di `ViewContentRequest`. Pengajuan tanpa perubahan nyata ditolak dan perubahan waktu tetap patuh BR-016.
+- Keputusan — Perubahan menarik jadwal aktif ke `sync_status = cancelled` dan men-dispatch `UnpublishScheduleJob` secara `afterCommit` bila status asal `published`, lalu mengembalikan status konten ke `under_review` dengan `reviewed_by = null`.
+- Keputusan — `startReview()` dan `ReviewQueue` mengizinkan approver mengklaim record `under_review` khusus ketika `reviewed_by === null` agar permintaan hasil BR-011 tidak deadlock, sambil tetap menolak klaim ganda jika `reviewed_by` sudah terisi (AC-21).
