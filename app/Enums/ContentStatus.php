@@ -2,7 +2,9 @@
 
 namespace App\Enums;
 
-enum ContentStatus: string
+use Filament\Support\Contracts\HasLabel;
+
+enum ContentStatus: string implements HasLabel
 {
     case Draft = 'draft';
     case Submitted = 'submitted';
@@ -14,4 +16,20 @@ enum ContentStatus: string
     case Published = 'published';
     case Expired = 'expired';
     case Cancelled = 'cancelled';
+
+    public function getLabel(): ?string
+    {
+        return match ($this) {
+            self::Draft => 'Draf',
+            self::Submitted => 'Diajukan',
+            self::UnderReview => 'Sedang direview',
+            self::RevisionRequested => 'Perlu revisi',
+            self::Approved => 'Disetujui',
+            self::Rejected => 'Ditolak',
+            self::Scheduled => 'Terjadwal',
+            self::Published => 'Dipublikasikan',
+            self::Expired => 'Berakhir',
+            self::Cancelled => 'Dibatalkan',
+        };
+    }
 }
