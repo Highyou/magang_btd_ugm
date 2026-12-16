@@ -247,6 +247,49 @@ class ContentRequestMediaTest extends TestCase
         $this->assertSame(ContentStatus::Submitted, $request->fresh()->status);
     }
 
+    public function test_owner_table_filters_status_date_and_title_without_exposing_other_users_records(): void
+    {
+        $oldMatching = ContentRequest::factory()->create([
+            'user_id' => $this->owner->id,
+            'title' => 'Poster acara kampus',
+            'status' => ContentStatus::Draft,
+            'created_at' => now()->subDays(5),
+        ]);
+        $newMatching = ContentRequest::factory()->create([
+            'user_id' => $this->owner->id,
+            'title' => 'Poster acara kampus malam',
+            'status' => ContentStatus::Draft,
+            'created_at' => now()->subDay(),
+        ]);
+        $otherUserRequest = ContentRequest::factory()->create([
+            'user_id' => $this->otherPengaju->id,
+            'title' => 'Poster acara kampus rahasia',
+            'status' => ContentStatus::Draft,
+            'created_at' => now()->subDay(),
+        ]);
+        $submitted = ContentRequest::factory()->submitted()->create(['user_id' => $this->owner->id, 'title' => 'Poster acara kampus terkirim']);
+
+        Livewire::actingAs($this->owner)->test(ListContentRequests::class)
+            ->assertCanSeeTableRecords([$oldMatching->id, $newMatching->id, $submitted->id])
+            ->assertCanNotSeeTableRecords([$otherUserRequest->id])
+            ->filterTable('status', ContentStatus::Draft->value)
+            ->assertCanSeeTableRecords([$oldMatching->id, $newMatching->id])
+            ->assertCanNotSeeTableRecords([$submitted->id, $otherUserRequest->id])
+            ->filterTable('created_at', ['created_from' => now()->subDays(2)->toDateString(), 'created_until' => now()->toDateString()])
+            ->assertCanSeeTableRecords([$newMatching->id])
+            ->assertCanNotSeeTableRecords([$oldMatching->id, $submitted->id, $otherUserRequest->id])
+            ->searchTable('Poster acara kampus')
+            ->assertCanSeeTableRecords([$newMatching->id])
+            ->assertCanNotSeeTableRecords([$oldMatching->id, $submitted->id, $otherUserRequest->id]);
+    }
+
+    public function test_content_status_labels_are_defined_for_every_case(): void
+    {
+        foreach (ContentStatus::cases() as $status) {
+            $this->assertNotEmpty($status->getLabel());
+        }
+    }
+
     private function draft(): ContentRequest
     {
         return app(ContentWorkflowService::class)->createDraft([

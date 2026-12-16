@@ -6,12 +6,15 @@ use App\Enums\ContentStatus;
 use App\Models\ContentRequest;
 use App\Services\ContentWorkflowService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -44,10 +47,26 @@ class ReviewQueue extends Page implements HasTable
     {
         return $table->query($this->getTableQuery()->with(['user', 'reviewer']))
             ->columns([
-                TextColumn::make('title')->label('Judul'),
+                TextColumn::make('title')->label('Judul')->searchable(),
                 TextColumn::make('user.name')->label('Pengaju'),
                 TextColumn::make('status')->label('Status')->badge(),
                 TextColumn::make('reviewer.name')->label('Reviewer'),
+            ])
+            ->filters([
+                SelectFilter::make('status')->label('Status')->options([
+                    ContentStatus::Submitted->value => ContentStatus::Submitted->getLabel(),
+                    ContentStatus::UnderReview->value => ContentStatus::UnderReview->getLabel(),
+                ]),
+                Filter::make('created_at')
+                    ->label('Tanggal dibuat')
+                    ->schema([
+                        DatePicker::make('created_from')->label('Dari'),
+                        DatePicker::make('created_until')->label('Sampai'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when($data['created_from'] ?? null, fn (Builder $query, $date): Builder => $query->whereDate('created_at', '>=', $date))
+                        ->when($data['created_until'] ?? null, fn (Builder $query, $date): Builder => $query->whereDate('created_at', '<=', $date))),
+                SelectFilter::make('user_id')->label('Pengaju')->relationship('user', 'name')->searchable(),
             ])
             ->recordActions([
                 Action::make('preview')->label('Pratinjau')->url(fn (ContentRequest $record): string => route('media.show', $record->mediaAssets()->firstOrFail()))->openUrlInNewTab(),

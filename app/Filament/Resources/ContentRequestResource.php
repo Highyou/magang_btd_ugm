@@ -11,6 +11,7 @@ use App\Services\MediaAssetService;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
@@ -20,6 +21,8 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -109,6 +112,18 @@ class ContentRequestResource extends Resource
                 TextColumn::make('status')->label('Status')->badge(),
                 TextColumn::make('requested_start_at')->label('Mulai tayang')->dateTime(),
                 TextColumn::make('requested_end_at')->label('Selesai tayang')->dateTime(),
+            ])
+            ->filters([
+                SelectFilter::make('status')->label('Status')->options(ContentStatus::class),
+                Filter::make('created_at')
+                    ->label('Tanggal dibuat')
+                    ->schema([
+                        DatePicker::make('created_from')->label('Dari'),
+                        DatePicker::make('created_until')->label('Sampai'),
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query
+                        ->when($data['created_from'] ?? null, fn (Builder $query, $date): Builder => $query->whereDate('created_at', '>=', $date))
+                        ->when($data['created_until'] ?? null, fn (Builder $query, $date): Builder => $query->whereDate('created_at', '<=', $date))),
             ])
             ->recordUrl(fn (ContentRequest $record): string => self::getUrl('view', ['record' => $record]))
             ->recordActions([
