@@ -53,14 +53,14 @@ class BroadcastingTest extends TestCase
     }
 
     public function test_other_content_statuses_do_not_dispatch_events(): void
-    {
+{
+    foreach ([ContentStatus::Draft, ContentStatus::Scheduled, ContentStatus::Published, ContentStatus::Expired, ContentStatus::Cancelled] as $status) {
+        $request = ContentRequest::factory()->create(['status' => ContentStatus::Approved]);
         Event::fake([ContentStatusChanged::class]);
-        $request = ContentRequest::factory()->create();
-        foreach ([ContentStatus::Draft, ContentStatus::Scheduled, ContentStatus::Published, ContentStatus::Expired, ContentStatus::Cancelled] as $status) {
-            $request->update(['status' => $status]);
-        }
+        $request->update(['status' => $status]);
         Event::assertNotDispatched(ContentStatusChanged::class);
     }
+}
 
     public function test_schedule_sync_changes_broadcast_only_synced_or_failed(): void
     {
