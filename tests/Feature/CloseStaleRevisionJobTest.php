@@ -43,8 +43,11 @@ class CloseStaleRevisionJobTest extends TestCase
     public function test_does_not_close_revision_requested_content_before_the_configured_age(): void
     {
         $request = $this->revisionRequested(now()->subDays(6));
+        $workflow = Mockery::mock(ContentWorkflowService::class);
+        $workflow->shouldReceive('closeStaleRevision')->never();
+        Log::shouldReceive('error')->never();
 
-        (new CloseStaleRevisionJob)->handle(app(ContentWorkflowService::class));
+        (new CloseStaleRevisionJob)->handle($workflow);
 
         $this->assertSame(ContentStatus::RevisionRequested, $request->fresh()->status);
     }
