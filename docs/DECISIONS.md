@@ -36,6 +36,7 @@ Pertanyaan terbuka:
 - Keputusan Fase 6 — `PublishScheduleJob` dan `UnpublishScheduleJob` memakai 3 percobaan (`tries = 3`) dengan backoff bertahap, menyimpan `xibo_media_id`, `xibo_layout_id`, dan `xibo_event_id` segera setelah masing-masing langkah berhasil agar percobaan ulang bersifat idempoten dan tidak mengulang langkah yang sudah selesai.
 - Keputusan Fase 6 — Pembatalan jadwal oleh operator memanggil `ContentWorkflowService::cancelSchedule()` terlebih dahulu (mengembalikan status konten ke `approved`) lalu menjalankan `UnpublishScheduleJob` untuk menonaktifkan event pada signage driver secara idempoten.
 - Asumsi Fase 6 — `ExpireContentJob` dijalankan tiap menit via scheduler Laravel untuk menandai konten `published` yang sudah melewati `end_at` menjadi `expired` lewat `SystemActor`.
+- Pertanyaan terbuka — Saat konten kedaluwarsa, apakah sistem juga harus memanggil unpublish ke penayang? Belum diputuskan; saat ini hanya status lokal yang berubah dan unpublish tidak ditambahkan.
 
 ## Fase 8: Manajemen Pengguna, Activity Log UI, dan Status Layar
 - **Perlindungan akun admin aktif sendiri**: `UserPolicy` menolak `update`, `delete`, dan `resetPassword` terhadap diri sendiri (`$user->id !== $model->id`) agar admin tidak menonaktifkan atau menghapus akunnya sendiri secara tidak sengaja.

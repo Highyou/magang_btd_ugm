@@ -12,6 +12,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 
 class ExpireContentJob implements ShouldQueue
 {
@@ -31,10 +32,12 @@ class ExpireContentJob implements ShouldQueue
                 ->where('end_at', '<=', now())
                 ->whereIn('sync_status', [SyncStatus::Pending, SyncStatus::Synced, SyncStatus::Failed])])
             ->each(function (ContentRequest $request) use ($workflow): void {
-                $workflow->expire($request, SystemActor::instance());
-                $request->schedules->each(function ($schedule): void {
-                    $schedule->sync_status = SyncStatus::Cancelled;
-                    $schedule->save();
+                DB::transaction(function () use ($request, $workflow): void {
+                    $workflow->expire($request, SystemActor::instance());
+                    $request->schedules->each(function ($schedule): void {
+                        $schedule->sync_status = SyncStatus::Cancelled;
+                        $schedule->save();
+                    });
                 });
             });
     }
