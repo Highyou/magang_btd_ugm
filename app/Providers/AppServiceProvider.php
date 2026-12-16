@@ -8,6 +8,8 @@ use App\Models\MediaAsset;
 use App\Models\Schedule;
 use App\Models\Screen;
 use App\Models\User;
+use App\Observers\ContentRequestObserver;
+use App\Observers\ScheduleObserver;
 use App\Policies\ActivityPolicy;
 use App\Policies\ContentRequestPolicy;
 use App\Policies\MediaAssetPolicy;
@@ -40,6 +42,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        ContentRequest::observe(ContentRequestObserver::class);
+        Schedule::observe(ScheduleObserver::class);
+
         Gate::policy(ContentRequest::class, ContentRequestPolicy::class);
         Gate::policy(MediaAsset::class, MediaAssetPolicy::class);
         Gate::policy(Screen::class, ScreenPolicy::class);
