@@ -161,6 +161,47 @@ class ReviewQueueTest extends TestCase
         $this->actingAs($this->approver)->get(route('media.show', $request->mediaAssets()->first()))->assertOk();
     }
 
+    public function test_queue_filters_by_requester_and_searches_title_without_including_other_statuses(): void
+    {
+        $ownerRequest = ContentRequest::factory()->submitted()->withMedia()->create([
+            'user_id' => $this->owner->id,
+            'title' => 'Pameran seni kampus',
+        ]);
+        $otherUser = User::factory()->create();
+        $otherUser->assignRole('pengaju');
+        $otherRequest = ContentRequest::factory()->submitted()->withMedia()->create([
+            'user_id' => $otherUser->id,
+            'title' => 'Seminar teknologi',
+        ]);
+        $reviewing = ContentRequest::factory()->underReview($this->approver)->withMedia()->create([
+            'user_id' => $this->owner->id,
+            'title' => 'Pameran budaya',
+        ]);
+        $approved = ContentRequest::factory()->approved()->withMedia()->create([
+            'user_id' => $this->owner->id,
+            'title' => 'Pameran yang disetujui',
+        ]);
+
+        Livewire::actingAs($this->approver)->test(ReviewQueue::class)
+            ->assertSee($ownerRequest->title)
+            ->assertSee($otherRequest->title)
+            ->assertSee($reviewing->title)
+            ->assertDontSee($approved->title)
+            ->filterTable('user_id', $otherUser->id)
+            ->assertSee($otherRequest->title)
+            ->assertDontSee($ownerRequest->title)
+            ->assertDontSee($reviewing->title)
+            ->assertDontSee($approved->title)
+            ->filterTable('created_at', ['created_from' => now()->subDay()->toDateString(), 'created_until' => now()->toDateString()])
+            ->assertSee($otherRequest->title)
+            ->assertDontSee($approved->title)
+            ->searchTable('Seminar teknologi')
+            ->assertSee($otherRequest->title)
+            ->assertDontSee($ownerRequest->title)
+            ->assertDontSee($reviewing->title)
+            ->assertDontSee($approved->title);
+    }
+
     private function request(?User $owner = null): ContentRequest
     {
         $owner ??= $this->owner;

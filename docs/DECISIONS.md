@@ -43,3 +43,12 @@ Pertanyaan terbuka:
 - **Model peran tunggal pada UI admin**: Setiap pengguna ditetapkan satu peran utama (`pengaju`, `approver`, `operator`, atau `admin`) melalui `syncRoles([$role])`, dan setiap perubahan peran, status aktif, serta reset kata sandi dicatat ke `activity_log` kategori `user-management`.
 - **Activity Log baca saja**: `ActivityPolicy` hanya mengizinkan `viewAny` dan `view` bagi pemegang permission `activity-log.view` (`admin`), serta menolak `create`, `update`, dan `delete` untuk seluruh peran.
 - **Status koneksi layar**: `ScreenResource` membaca status display dari `SignagePublisher::listDisplays()` (pada driver `fake`, memetakan status `is_active` layar lokal menjadi `Online`/`Offline`). Jika `listDisplays()` melempar pengecualian, halaman tetap dimuat dengan status `Tidak diketahui` dan menampilkan notifikasi galat tanpa crash.
+
+## Fase 9: pencarian dan filter (AC-23)
+
+- Keputusan — Pengaju: pencarian judul, filter status, dan filter rentang tanggal (`created_at`). Filter pengaju tidak disediakan di sana karena `getEloquentQuery()` sudah membatasi ke `user_id` milik pengguna. `ReviewQueue` (approver/admin): pencarian judul, filter status (hanya submitted dan under_review), tanggal, dan pengaju.
+- Keputusan — `ContentStatus` mengimplementasikan `HasLabel` sebagai sumber tunggal label status berbahasa Indonesia (kolom, filter, dan notifikasi nanti). Label `published` ditulis "Dipublikasikan" karena PRD menyatakan published berarti publikasi dijalankan, bukan bukti tayang.
+
+## Fase 9: penutupan revisi basi (AC-18)
+
+- Keputusan — `CloseStaleRevisionJob` berjalan harian pukul 00:00 (Asia/Jakarta) dengan `withoutOverlapping`. Seleksi memakai `revision_requested_at` dan ambang `REVISION_AUTOCLOSE_DAYS` yang sama dengan penjaga di `ContentWorkflowService::closeStaleRevision`. Iterasi memakai `eachById` agar tidak ada record terlewat saat status berubah selama iterasi. Kegagalan per record dicatat ke log dan tidak menghentikan record lain.
