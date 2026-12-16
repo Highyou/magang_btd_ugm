@@ -14,7 +14,6 @@ use App\Models\ContentRequest;
 use App\Models\Schedule;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
-use Filament\Notifications\DatabaseNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -55,7 +54,7 @@ class StatusNotificationsTest extends TestCase
         $this->assertSame(1, $approver->notifications()->count());
         $this->assertSame(0, $owner->notifications()->count());
         $this->assertSame(ReviewQueue::getUrl(), $approver->notifications()->first()->data['actions'][0]['url']);
-        
+
         $operator->notifications()->delete();
         $approved = ContentRequest::factory()->approved()->create(['user_id' => $owner->id]);
         $listener->handleContentStatusChanged(new ContentStatusChanged($approved));
@@ -103,6 +102,7 @@ class StatusNotificationsTest extends TestCase
     {
         $user = User::factory()->create();
         $user->assignRole($role);
+
         return $user;
     }
 }

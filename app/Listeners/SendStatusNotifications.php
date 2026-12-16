@@ -9,7 +9,6 @@ use App\Events\ScheduleSyncChanged;
 use App\Filament\Pages\ReviewQueue;
 use App\Filament\Resources\ContentRequestResource;
 use App\Filament\Resources\ScheduleResource;
-use App\Models\ContentRequest;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
