@@ -29,6 +29,8 @@ class AdminPanelProvider extends PanelProvider
             ->path('')
             ->login()
             ->passwordReset(false)
+            ->databaseNotifications()
+            ->databaseNotificationsPolling('30s')
             ->colors([
                 'primary' => Color::Amber,
             ])
