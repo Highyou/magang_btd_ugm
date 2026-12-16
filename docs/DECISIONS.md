@@ -52,3 +52,9 @@ Pertanyaan terbuka:
 ## Fase 9: penutupan revisi basi (AC-18)
 
 - Keputusan — `CloseStaleRevisionJob` berjalan harian pukul 00:00 (Asia/Jakarta) dengan `withoutOverlapping`. Seleksi memakai `revision_requested_at` dan ambang `REVISION_AUTOCLOSE_DAYS` yang sama dengan penjaga di `ContentWorkflowService::closeStaleRevision`. Iterasi memakai `eachById` agar tidak ada record terlewat saat status berubah selama iterasi. Kegagalan per record dicatat ke log dan tidak menghentikan record lain.
+
+## Fase 9: notifikasi perubahan status (AC-17)
+
+- Keputusan — Pemicu notifikasi memakai observer pada `ContentRequest` dan `Schedule` yang memancarkan event broadcast berantrean (`afterCommit`) ke channel privat sesuai otorisasi pemilik dan peran.
+- Keputusan — Notifikasi antarmuka memakai database notifications Filament dengan fallback polling 30 detik (`databaseNotificationsPolling('30s')`) sesuai batas waktu PRD 3.5; implementasi Tahap B (Laravel Echo / WebSocket di browser) ditunda.
+- Keputusan — Pemilik permintaan yang juga memegang role `approver` dikecualikan dari notifikasi `submitted` miliknya sendiri (BR-014), dan setiap notifikasi dibatasi hanya menampilkan judul, label status, serta satu aksi "Lihat".
