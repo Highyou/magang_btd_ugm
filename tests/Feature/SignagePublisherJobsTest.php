@@ -46,6 +46,22 @@ class SignagePublisherJobsTest extends TestCase
         $this->assertInstanceOf(FakePublisher::class, app(SignagePublisher::class));
     }
 
+    public function test_cancelled_schedule_is_not_published(): void
+    {
+        $schedule = $this->schedule();
+        $schedule->update(['sync_status' => SyncStatus::Cancelled]);
+        $publisher = \Mockery::mock(SignagePublisher::class);
+        $publisher->shouldNotReceive('uploadMedia');
+        $publisher->shouldNotReceive('createLayout');
+        $publisher->shouldNotReceive('scheduleEvent');
+
+        (new PublishScheduleJob($schedule->id))->handle($publisher, $this->workflow);
+
+        $this->assertSame(SyncStatus::Cancelled, $schedule->fresh()->sync_status);
+        $this->assertSame(ContentStatus::Scheduled, $schedule->contentRequest->fresh()->status);
+        $this->assertSame(0, $schedule->fresh()->sync_attempts);
+    }
+
     public function test_publish_job_persists_each_id_and_publishes_content(): void
     {
         $schedule = $this->schedule();
@@ -93,15 +109,74 @@ class SignagePublisherJobsTest extends TestCase
         $this->assertSame('done-event', $schedule->xibo_event_id);
     }
 
-    public function test_unpublish_job_is_idempotent(): void
+    public function test_expire_job_rolls_back_when_processing_fails(): void
     {
-        $schedule = $this->schedule();
-        $schedule->update(['xibo_event_id' => 'event-1', 'sync_status' => SyncStatus::Synced]);
-        $publisher = \Mockery::mock(SignagePublisher::class);
-        $publisher->shouldReceive('unpublishEvent')->once()->withArgs(fn (Schedule $given): bool => $given->id === $schedule->id);
+        $schedule = $this->publishedSchedule(now()->subMinute());
+        $request = $schedule->contentRequest;
+        $workflow = \Mockery::mock(ContentWorkflowService::class);
+        $workflow->shouldReceive('expire')->once()->andReturnUsing(function (ContentRequest $request): void {
+            $request->status = ContentStatus::Expired;
+            $request->save();
+            throw new \RuntimeException('injected failure');
+        });
+
+        try {
+            (new ExpireContentJob)->handle($workflow);
+            $this->fail('Expected expiration failure.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('injected failure', $exception->getMessage());
+        }
+
+        $this->assertSame(ContentStatus::Published, $request->fresh()->status);
+        $this->assertSame(SyncStatus::Synced, $schedule->fresh()->sync_status);
+    }
+
+    public function test_unpublish_job_is_idempotent_after_cancelling_published_schedule(): void
+    {
+        $schedule = $this->publishedSchedule(now()->addHour());
+        $schedule->update(['xibo_event_id' => 'event-1']);
+        $this->workflow->cancelSchedule($schedule->contentRequest->fresh(), $this->operator);
+        $publisher = new class implements SignagePublisher
+        {
+            public array $unpublishedEvents = [];
+
+            public function healthCheck(): bool
+            {
+                return true;
+            }
+
+            public function listDisplays(): array
+            {
+                return [];
+            }
+
+            public function uploadMedia(MediaAsset $media): string
+            {
+                return 'media';
+            }
+
+            public function createLayout(Schedule $schedule, string $xiboMediaId): string
+            {
+                return 'layout';
+            }
+
+            public function scheduleEvent(Schedule $schedule, string $xiboLayoutId): string
+            {
+                return 'event';
+            }
+
+            public function unpublishEvent(Schedule $schedule): void
+            {
+                $this->unpublishedEvents[] = $schedule->xibo_event_id;
+            }
+        };
+
         (new UnpublishScheduleJob($schedule->id))->handle($publisher);
         (new UnpublishScheduleJob($schedule->id))->handle($publisher);
+
+        $this->assertSame(['event-1'], $publisher->unpublishedEvents);
         $this->assertSame(SyncStatus::Cancelled, $schedule->fresh()->sync_status);
+        $this->assertNull($schedule->fresh()->xibo_event_id);
         $this->assertNull($schedule->fresh()->last_error);
     }
 

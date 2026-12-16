@@ -31,12 +31,9 @@ class UnpublishScheduleJob implements ShouldQueue
     public function handle(SignagePublisher $publisher): void
     {
         $schedule = Schedule::query()->findOrFail($this->scheduleId);
-        if ($schedule->sync_status === SyncStatus::Cancelled) {
-            return;
-        }
-
         if (filled($schedule->xibo_event_id)) {
             $publisher->unpublishEvent($schedule);
+            $schedule->xibo_event_id = null;
         }
 
         $schedule->sync_status = SyncStatus::Cancelled;

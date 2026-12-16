@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Contracts\SignagePublisher;
+use App\Enums\ContentStatus;
 use App\Enums\SyncStatus;
 use App\Models\Schedule;
 use App\Services\ContentWorkflowService;
@@ -33,6 +34,10 @@ class PublishScheduleJob implements ShouldQueue
     public function handle(SignagePublisher $publisher, ContentWorkflowService $workflow): void
     {
         $schedule = Schedule::query()->with(['contentRequest.mediaAssets'])->findOrFail($this->scheduleId);
+        if ($schedule->sync_status === SyncStatus::Cancelled || $schedule->contentRequest->status !== ContentStatus::Scheduled) {
+            return;
+        }
+
         $schedule->increment('sync_attempts');
 
         try {
