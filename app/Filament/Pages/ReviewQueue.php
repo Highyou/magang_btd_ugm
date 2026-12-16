@@ -70,7 +70,7 @@ class ReviewQueue extends Page implements HasTable
             ])
             ->recordActions([
                 Action::make('preview')->label('Pratinjau')->url(fn (ContentRequest $record): string => route('media.show', $record->mediaAssets()->firstOrFail()))->openUrlInNewTab(),
-                Action::make('startReview')->label('Mulai review')->visible(fn (ContentRequest $record): bool => $record->status === ContentStatus::Submitted && $record->user_id !== Auth::id() && Auth::user()?->hasRole('approver'))
+                Action::make('startReview')->label('Mulai review')->visible(fn (ContentRequest $record): bool => ($record->status === ContentStatus::Submitted || ($record->status === ContentStatus::UnderReview && $record->reviewed_by === null)) && $record->user_id !== Auth::id() && Auth::user()?->hasRole('approver'))
                     ->action(fn (ContentRequest $record) => $this->run(fn () => app(ContentWorkflowService::class)->startReview($record, Auth::user()))),
                 Action::make('releaseReview')->label('Lepas review')->visible(fn (ContentRequest $record): bool => $record->status === ContentStatus::UnderReview && (Auth::user()?->hasRole('admin') || $record->reviewed_by === Auth::id()))
                     ->action(fn (ContentRequest $record) => $this->run(fn () => app(ContentWorkflowService::class)->releaseReview($record, Auth::user()))),
