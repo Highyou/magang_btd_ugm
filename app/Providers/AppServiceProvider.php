@@ -20,6 +20,7 @@ use App\Policies\SchedulePolicy;
 use App\Policies\ScreenPolicy;
 use App\Policies\UserPolicy;
 use App\Services\Signage\FakePublisher;
+use App\Services\Signage\XiboPublisher;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -40,7 +41,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(SignagePublisher::class, function (): SignagePublisher {
             return match (config('signage.driver')) {
                 'fake' => new FakePublisher,
-                default => throw new InvalidArgumentException('Unsupported signage driver ['.config('signage.driver').']. Available drivers: fake.'),
+                'xibo' => $this->app->make(XiboPublisher::class),
+                default => throw new InvalidArgumentException('Unsupported signage driver ['.config('signage.driver').']. Available drivers: fake, xibo.'),
             };
         });
     }
