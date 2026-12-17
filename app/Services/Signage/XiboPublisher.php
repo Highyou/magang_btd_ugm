@@ -7,6 +7,7 @@ use App\Models\MediaAsset;
 use App\Models\Schedule;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -17,7 +18,7 @@ class XiboPublisher implements SignagePublisher
     public function healthCheck(): bool
     {
         try {
-            $response = $this->client->get('/api/about');
+            $response = $this->client->get('/api/display');
 
             return $response->successful();
         } catch (Throwable) {
@@ -69,8 +70,10 @@ class XiboPublisher implements SignagePublisher
 
         try {
             $filename = $media->original_name ?: basename($media->path);
+            $uniqueName = $this->buildUniqueMediaName($filename);
+
             $response = $this->client->uploadFile('/api/library', 'files[]', $stream, $filename, [
-                'name' => $filename,
+                'name[0]' => $uniqueName, // Xibo membaca $_REQUEST['name'][$index]; string biasa = hanya huruf pertama
             ]);
         } finally {
             if (is_resource($stream)) {
@@ -79,6 +82,11 @@ class XiboPublisher implements SignagePublisher
         }
 
         $this->ensureSuccess($response, 'mengunggah media ke Xibo');
+
+        $fileError = $response->json('files.0.error');
+        if (filled($fileError)) {
+            throw new RuntimeException('Xibo menolak unggah media: '.$fileError.' | respons: '.$response->body());
+        }
 
         $mediaId = $response->json('files.0.mediaId')
             ?? $response->json('0.mediaId')
@@ -93,15 +101,17 @@ class XiboPublisher implements SignagePublisher
 
     public function createLayout(Schedule $schedule, string $xiboMediaId): string
     {
+        $this->ensureRealXiboId($xiboMediaId, 'xibo_media_id');
         $schedule->loadMissing(['contentRequest.mediaAssets', 'screen']);
 
         $screen = $schedule->screen;
         $resolutionId = $this->findResolutionId($screen?->resolution_width, $screen?->resolution_height);
 
         $layoutName = sprintf(
-            'CMS-%d-%s',
+            'CMS-%d-%s-%s',
             $schedule->id,
-            mb_substr((string) ($schedule->contentRequest?->title ?? 'Konten'), 0, 40)
+            mb_substr((string) ($schedule->contentRequest?->title ?? 'Konten'), 0, 30),
+            (string) Str::uuid()
         );
 
         $payload = [
@@ -115,24 +125,20 @@ class XiboPublisher implements SignagePublisher
         $createResponse = $this->client->postForm('/api/layout', $payload);
         $this->ensureSuccess($createResponse, 'membuat layout Xibo');
 
-        $layoutId = $createResponse->json('layoutId');
-        if (blank($layoutId)) {
+        $parentLayoutId = $createResponse->json('layoutId');
+        if (blank($parentLayoutId)) {
             throw new RuntimeException('Respons pembuatan layout Xibo tidak berisi layoutId: '.$createResponse->body());
         }
 
-        $playlistId = $createResponse->json('regions.0.regionPlaylist.playlistId');
-        if (blank($playlistId)) {
-            $detailResponse = $this->client->get('/api/layout', [
-                'layoutId' => $layoutId,
-                'embed' => 'regions,playlists',
-            ]);
-            $this->ensureSuccess($detailResponse, 'mengambil detail playlist layout Xibo');
-            $playlistId = $detailResponse->json('0.regions.0.regionPlaylist.playlistId');
-        }
+        $parentLayoutId = (string) $parentLayoutId;
+        $draftLayoutId = $this->resolveDraftLayoutId($parentLayoutId);
 
-        if (blank($playlistId)) {
-            throw new RuntimeException('Playlist region untuk layout Xibo #'.$layoutId.' tidak ditemukan.');
-        }
+        $playlistId = $this->resolveOrCreatePlaylistId(
+            $draftLayoutId,
+            $createResponse,
+            $screen?->resolution_width ?? 1920,
+            $screen?->resolution_height ?? 1080
+        );
 
         $media = $schedule->contentRequest?->mediaAssets()->first();
         $assignPayload = [
@@ -146,20 +152,23 @@ class XiboPublisher implements SignagePublisher
         $assignResponse = $this->client->postForm('/api/playlist/library/assign/'.$playlistId, $assignPayload);
         $this->ensureSuccess($assignResponse, 'menambahkan media ke playlist layout Xibo');
 
-        $publishResponse = $this->client->putForm('/api/layout/publish/'.$layoutId);
-        $this->ensureSuccess($publishResponse, 'mempublikasikan layout Xibo #'.$layoutId);
+        $publishResponse = $this->client->putForm('/api/layout/publish/'.$parentLayoutId, ['publishNow' => 1]); // tanpa ini Xibo diam-diam tetap Draft
+        if ($publishResponse->failed() && $draftLayoutId !== $parentLayoutId) {
+            $publishResponse = $this->client->putForm('/api/layout/publish/'.$draftLayoutId, ['publishNow' => 1]);
+        }
+        $this->ensureSuccess($publishResponse, 'mempublikasikan layout Xibo #'.$parentLayoutId);
 
-        return (string) $layoutId;
+        return (string) ($publishResponse->json('layoutId') ?? $parentLayoutId);
     }
 
     public function scheduleEvent(Schedule $schedule, string $xiboLayoutId): string
     {
         $schedule->loadMissing('screen');
 
+        $this->ensureRealXiboId($xiboLayoutId, 'xibo_layout_id');
+
         $displayGroupId = $schedule->screen?->xibo_display_group_id;
-        if (blank($displayGroupId)) {
-            throw new RuntimeException('Layar belum memiliki xibo_display_group_id.');
-        }
+        $this->ensureRealXiboId((string) $displayGroupId, 'display_group_id');
 
         $campaignId = $this->resolveCampaignId($xiboLayoutId);
         $timezone = (string) config('app.timezone', 'Asia/Jakarta');
@@ -176,7 +185,9 @@ class XiboPublisher implements SignagePublisher
 
         $this->ensureSuccess($response, 'membuat jadwal tayang di Xibo');
 
-        $eventId = $response->json('eventId');
+        $eventId = $response->json('eventId')
+            ?? $response->json('data.eventId')
+            ?? $response->json('id');
         if (blank($eventId)) {
             throw new RuntimeException('Respons jadwal Xibo tidak berisi eventId: '.$response->body());
         }
@@ -186,17 +197,103 @@ class XiboPublisher implements SignagePublisher
 
     public function unpublishEvent(Schedule $schedule): void
     {
-        if (blank($schedule->xibo_event_id)) {
+        $eventId = (string) ($schedule->xibo_event_id ?? '');
+        if ($eventId === '' || str_starts_with($eventId, 'fake-')) {
             return;
         }
 
-        $response = $this->client->delete('/api/schedule/'.$schedule->xibo_event_id);
+        $response = $this->client->delete('/api/schedule/'.$eventId);
 
         if ($response->status() === 404) {
             return;
         }
 
-        $this->ensureSuccess($response, 'menghapus event jadwal Xibo #'.$schedule->xibo_event_id);
+        $this->ensureSuccess($response, 'menghapus event jadwal Xibo #'.$eventId);
+    }
+
+    private function buildUniqueMediaName(string $filename): string
+    {
+        $ext = pathinfo($filename, PATHINFO_EXTENSION);
+        $base = pathinfo($filename, PATHINFO_FILENAME);
+        $suffix = now()->format('YmdHis').'-'.substr((string) Str::uuid(), 0, 8);
+
+        return $ext !== '' ? "{$base}-{$suffix}.{$ext}" : "{$base}-{$suffix}";
+    }
+
+    private function ensureRealXiboId(string $id, string $field): void
+    {
+        $clean = trim($id);
+        if ($clean === '' || str_starts_with($clean, 'fake-')) {
+            throw new RuntimeException("{$field} kosong atau ID simulasi; permintaan tidak dikirim ke Xibo.");
+        }
+    }
+
+    protected function resolveDraftLayoutId(string $parentLayoutId): string
+    {
+        $childResponse = $this->client->get('/api/layout', [
+            'parentId' => $parentLayoutId,
+            'embed' => 'regions,playlists',
+        ]);
+
+        $this->ensureSuccess($childResponse, 'mencari draft child layout Xibo #'.$parentLayoutId);
+
+        $childLayoutId = $childResponse->json('0.layoutId');
+        if (blank($childLayoutId)) {
+            throw new RuntimeException('Draft child layout untuk parent Xibo #'.$parentLayoutId.' tidak ditemukan.');
+        }
+
+        return (string) $childLayoutId;
+    }
+
+    protected function resolveOrCreatePlaylistId(
+        string $layoutId,
+        Response $createResponse,
+        int $width,
+        int $height
+    ): string {
+        $playlistId = $createResponse->json('regions.0.regionPlaylist.playlistId')
+            ?? $createResponse->json('regions.0.playlists.0.playlistId');
+
+        if (blank($playlistId)) {
+            $detailResponse = $this->client->get('/api/layout', [
+                'layoutId' => $layoutId,
+                'embed' => 'regions,playlists',
+            ]);
+            $this->ensureSuccess($detailResponse, 'mengambil detail playlist layout Xibo');
+            $playlistId = $detailResponse->json('0.regions.0.regionPlaylist.playlistId')
+                ?? $detailResponse->json('0.regions.0.playlists.0.playlistId');
+        }
+
+        if (blank($playlistId)) {
+            $regionResponse = $this->client->postForm('/api/region/'.$layoutId, [
+                'width' => $width,
+                'height' => $height,
+                'top' => 0,
+                'left' => 0,
+            ]);
+            $this->ensureSuccess($regionResponse, 'membuat region layar penuh pada layout Xibo #'.$layoutId);
+
+            $playlistId = $regionResponse->json('regionPlaylist.playlistId')
+                ?? $regionResponse->json('playlists.0.playlistId')
+                ?? $regionResponse->json('playlistId')
+                ?? $regionResponse->json('regions.0.regionPlaylist.playlistId');
+
+            if (blank($playlistId)) {
+                $detailResponse = $this->client->get('/api/layout', [
+                    'layoutId' => $layoutId,
+                    'embed' => 'regions,playlists',
+                ]);
+                $this->ensureSuccess($detailResponse, 'mengambil ulang playlist layout Xibo #'.$layoutId);
+                $playlistId = $detailResponse->json('0.regions.0.regionPlaylist.playlistId')
+                    ?? $detailResponse->json('0.regions.0.playlists.0.playlistId');
+            }
+        }
+
+        if (blank($playlistId)) {
+            throw new RuntimeException('Playlist region untuk layout Xibo #'.$layoutId.' tidak ditemukan.');
+        }
+
+        return (string) $playlistId;
     }
 
     protected function resolveCampaignId(string $xiboLayoutId): int

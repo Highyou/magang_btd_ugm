@@ -12,6 +12,7 @@ use App\Models\Schedule;
 use App\Models\Screen;
 use App\Models\User;
 use App\Services\Signage\SyncScreens;
+use App\Services\Signage\XiboClient;
 use App\Services\Signage\XiboPublisher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -33,6 +34,9 @@ class XiboPublisherTest extends TestCase
         config()->set('signage.xibo.client_secret', 'test-secret');
         config()->set('signage.xibo.image_duration_seconds', 12);
         Cache::forget((string) config('signage.xibo.token_cache_key'));
+
+        app()->forgetInstance(XiboClient::class);
+        app()->forgetInstance(XiboPublisher::class);
     }
 
     public function test_xibo_driver_resolves_xibo_publisher(): void
@@ -118,7 +122,7 @@ class XiboPublisherTest extends TestCase
             'http://xibo.test:8081/api/resolution' => Http::response([
                 ['resolutionId' => 9, 'width' => 1920, 'height' => 1080],
             ]),
-            'http://xibo.test:8081/api/layout' => function (Request $req) {
+            'http://xibo.test:8081/api/layout*' => function (Request $req) {
                 if ($req->method() === 'POST') {
                     return Http::response([
                         'layoutId' => 401,
@@ -130,12 +134,15 @@ class XiboPublisherTest extends TestCase
                 }
 
                 return Http::response([
-                    ['layoutId' => 401, 'campaignId' => 901],
+                    [
+                        'layoutId' => 401,
+                        'campaignId' => 901,
+                        'regions' => [
+                            ['regionId' => 501, 'regionPlaylist' => ['playlistId' => 601]],
+                        ],
+                    ],
                 ]);
             },
-            'http://xibo.test:8081/api/layout?layoutId=401' => Http::response([
-                ['layoutId' => 401, 'campaignId' => 901],
-            ]),
             'http://xibo.test:8081/api/playlist/library/assign/601' => Http::response(['playlistId' => 601]),
             'http://xibo.test:8081/api/layout/publish/401' => Http::response(['layoutId' => 401]),
             'http://xibo.test:8081/api/schedule' => Http::response(['eventId' => 777]),
@@ -149,8 +156,18 @@ class XiboPublisherTest extends TestCase
         $mediaId = $publisher->uploadMedia($media);
         $this->assertSame('88', $mediaId);
 
+        // Xibo membaca $_REQUEST['name'][$index]; nama harus dikirim sebagai name[0] dan unik.
+        Http::assertSent(fn (Request $req): bool => $req->url() === 'http://xibo.test:8081/api/library'
+            && collect($req->data())->contains(fn ($part): bool => ($part['name'] ?? null) === 'name[0]'
+                && preg_match('/-\d{14}-[0-9a-f]{8}(\.\w+)?$/', (string) $part['contents']) === 1));
+
         $layoutId = $publisher->createLayout($schedule, $mediaId);
         $this->assertSame('401', $layoutId);
+
+        // Tanpa publishNow=1 Xibo membalas 200 tetapi layout tetap Draft dan tidak diputar player.
+        Http::assertSent(fn (Request $req): bool => $req->url() === 'http://xibo.test:8081/api/layout/publish/401'
+            && $req->method() === 'PUT'
+            && (int) ($req->data()['publishNow'] ?? 0) === 1);
 
         $eventId = $publisher->scheduleEvent($schedule, $layoutId);
         $this->assertSame('777', $eventId);
@@ -191,9 +208,9 @@ class XiboPublisherTest extends TestCase
                     'height' => 1080,
                 ],
             ]),
-            'http://xibo.test:8081/api/schedule/data/events*' => Http::response([
-                ['eventId' => 777],
-                ['eventId' => 999],
+            'http://xibo.test:8081/api/schedule*' => Http::response([
+                ['eventId' => 777, 'displayGroupId' => 2],
+                ['eventId' => 999, 'displayGroupId' => 2],
             ]),
         ]);
 

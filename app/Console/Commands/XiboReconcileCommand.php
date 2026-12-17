@@ -17,32 +17,38 @@ class XiboReconcileCommand extends Command
     public function handle(XiboClient $client): int
     {
         $displayGroupIds = Screen::query()
+            ->where('is_active', true)
             ->whereNotNull('xibo_display_group_id')
             ->pluck('xibo_display_group_id')
-            ->filter()
+            ->map(static fn (mixed $id): string => trim((string) $id))
+            ->filter(static fn (string $id): bool => $id !== '' && ! str_starts_with($id, 'fake-'))
             ->unique()
             ->values()
             ->all();
 
         $remoteEventIds = [];
         foreach ($displayGroupIds as $groupId) {
-            $response = $client->get('/api/schedule/data/events', [
+            $response = $client->get('/api/schedule', [
                 'displayGroupIds' => [(int) $groupId],
             ]);
 
             if ($response->failed()) {
-                $this->error("Gagal mengambil event Xibo untuk displayGroupId={$groupId} (HTTP {$response->status()}).");
+                $this->error("Gagal mengambil event Xibo untuk displayGroupId={$groupId} (HTTP {$response->status()}); grup dilewati.");
 
-                return self::FAILURE;
+                continue;
             }
 
-            $events = $response->json('events') ?? $response->json();
+            $events = $response->json('events') ?? $response->json('data') ?? $response->json();
             if (! is_array($events)) {
                 continue;
             }
 
             foreach ($events as $event) {
-                if (is_array($event) && isset($event['eventId'])) {
+                if (! is_array($event) || ! isset($event['eventId'])) {
+                    continue;
+                }
+
+                if ($this->eventMatchesGroup($event, $groupId)) {
                     $remoteEventIds[(string) $event['eventId']] = true;
                 }
             }
@@ -57,7 +63,10 @@ class XiboReconcileCommand extends Command
         $missingInXibo = [];
 
         foreach ($localSynced as $schedule) {
-            $eventId = (string) $schedule->xibo_event_id;
+            $eventId = trim((string) $schedule->xibo_event_id);
+            if ($eventId === '' || str_starts_with($eventId, 'fake-')) {
+                continue;
+            }
             $localEventIds[$eventId] = true;
 
             if (! isset($remoteEventIds[$eventId])) {
@@ -86,5 +95,25 @@ class XiboReconcileCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $event
+     */
+    private function eventMatchesGroup(array $event, string $targetGroupId): bool
+    {
+        if (isset($event['displayGroupId']) && (string) $event['displayGroupId'] === $targetGroupId) {
+            return true;
+        }
+
+        if (isset($event['displayGroups']) && is_array($event['displayGroups'])) {
+            foreach ($event['displayGroups'] as $group) {
+                if (is_array($group) && isset($group['displayGroupId']) && (string) $group['displayGroupId'] === $targetGroupId) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }

@@ -96,6 +96,7 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'search_path' => 'public',
+            'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'), // sesi DB = zona app; tanpa ini jam tergeser 7 jam
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
