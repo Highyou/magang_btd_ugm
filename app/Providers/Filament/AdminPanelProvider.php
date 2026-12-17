@@ -26,7 +26,7 @@ class AdminPanelProvider extends PanelProvider
         return $panel
             ->default()
             ->id('admin')
-            ->path('')
+            ->path((string) config('app.subpath', ''))
             ->login()
             ->passwordReset(false)
             ->databaseNotifications()

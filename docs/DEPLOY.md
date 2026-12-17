@@ -16,7 +16,7 @@ Linux dengan Docker + Compose, port 80/443 terbuka, (opsional) domain yang menga
 3. `docker network create signage-net`
 4. **Mode A:** `docker compose -f docker-compose.prod.yml up -d --build`
    **Mode B:** isi `.env`:
-   ```
+   ```dotenv
    APP_IMAGE=ghcr.io/<owner-huruf-kecil>/cms-test-app:latest
    WEB_IMAGE=ghcr.io/<owner-huruf-kecil>/cms-test-web:latest
    ```
@@ -43,3 +43,51 @@ Skrip menjalankan pull/build, `up -d`, `migrate --force`, `optimize`, dan `queue
 
 ## Xibo
 Xibo dijalankan sebagai stack terpisah (file rilis resmi `xibo-docker`) di jaringan `signage-net`. Isi `XIBO_BASE_URL` dengan alamat yang bisa dijangkau container `app` dan `queue`.
+
+## Deployment di Subpath (mis. `/cms`)
+
+Aplikasi mendukung dua pola reverse proxy melalui variabel `.env` tanpa perlu mengubah kode:
+
+### Pola A — Reverse Proxy Memotong Prefix (Strip-Prefix)
+Browser mengakses `https://domain.ugm.ac.id/cms/...`, lalu reverse proxy meneruskan `/...` ke container aplikasi.
+
+```dotenv
+APP_URL=[https://domain.ugm.ac.id/cms](https://domain.ugm.ac.id/cms)
+ASSET_URL=[https://domain.ugm.ac.id/cms](https://domain.ugm.ac.id/cms)
+APP_SUBPATH=
+TRUSTED_PROXIES=*
+```
+
+Contoh blok Nginx reverse proxy (perhatikan garis miring di akhir `proxy_pass`):
+
+```nginx
+location /cms/ {
+    proxy_pass [http://127.0.0.1:8080/](http://127.0.0.1:8080/);
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+### Pola B — Reverse Proxy Meneruskan Prefix Utuh (Path-Prefix)
+Browser dan container sama-sama menerima `/cms/...`.
+
+```dotenv
+APP_URL=[https://domain.ugm.ac.id](https://domain.ugm.ac.id)
+ASSET_URL=[https://domain.ugm.ac.id](https://domain.ugm.ac.id)
+APP_SUBPATH=cms
+TRUSTED_PROXIES=*
+```
+
+Contoh blok Nginx reverse proxy (tanpa garis miring di akhir `proxy_pass`):
+
+```nginx
+location /cms {
+    proxy_pass [http://127.0.0.1:8080](http://127.0.0.1:8080);
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
