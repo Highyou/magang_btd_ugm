@@ -24,6 +24,8 @@ class PublishScheduleJob implements ShouldQueue
 
     public int $tries = 3;
 
+    public int $timeout = 600; // upload video <=200 MB ke Xibo bisa makan menit; harus < REDIS_QUEUE_RETRY_AFTER
+
     public function __construct(public int $scheduleId) {}
 
     public function backoff(): array
@@ -38,7 +40,9 @@ class PublishScheduleJob implements ShouldQueue
             return;
         }
 
-        $schedule->increment('sync_attempts');
+        $schedule->sync_attempts++;
+        $schedule->last_error = null;
+        $schedule->save();
 
         try {
             $media = $schedule->contentRequest->mediaAssets()->firstOrFail();
