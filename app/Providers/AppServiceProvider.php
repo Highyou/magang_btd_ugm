@@ -20,10 +20,14 @@ use App\Policies\SchedulePolicy;
 use App\Policies\ScreenPolicy;
 use App\Policies\UserPolicy;
 use App\Services\Signage\FakePublisher;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 
 class AppServiceProvider extends ServiceProvider
@@ -46,6 +50,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->configureSubpath();
+
         ContentRequest::observe(ContentRequestObserver::class);
         Schedule::observe(ScheduleObserver::class);
         Event::listen(ContentStatusChanged::class, [SendStatusNotifications::class, 'handleContentStatusChanged']);
@@ -57,5 +63,34 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Schedule::class, SchedulePolicy::class);
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(Activity::class, ActivityPolicy::class);
+    }
+
+    public function configureSubpath(): void
+    {
+        $appUrl = (string) config('app.url', '');
+        $urlPath = trim((string) parse_url($appUrl, PHP_URL_PATH), '/');
+
+        if ($urlPath !== '') {
+            URL::forceRootUrl(rtrim($appUrl, '/'));
+        }
+
+        if (parse_url($appUrl, PHP_URL_SCHEME) === 'https') {
+            URL::forceScheme('https');
+        }
+
+        $trustedProxies = config('app.trusted_proxies');
+        if (filled($trustedProxies)) {
+            TrustProxies::at($trustedProxies);
+        }
+
+        $subpath = trim((string) config('app.subpath', ''), '/');
+        if ($subpath !== '') {
+            Livewire::setUpdateRoute(
+                fn ($handle) => Route::post('/'.$subpath.'/livewire/update', $handle)->middleware('web')
+            );
+            Livewire::setScriptRoute(
+                fn ($handle) => Route::get('/'.$subpath.'/livewire/livewire.js', $handle)
+            );
+        }
     }
 }
